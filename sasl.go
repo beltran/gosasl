@@ -332,8 +332,11 @@ func (m *DigestMD5Mechanism) step(challenge []byte) ([]byte, error) {
 	digestUri := m.service + "/" + m.host
 
 	if _, ok := c["rspauth"]; ok {
+		if err := m.authenticate(digestUri, c); err != nil {
+			return nil, err
+		}
 		m.mechanismConfig.complete = true
-		return nil, m.authenticate(digestUri, c)
+		return nil, nil
 	}
 
 	// Prepare response variables

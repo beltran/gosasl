@@ -109,8 +109,13 @@ func TestDigestMD5Mechanism(t *testing.T) {
 		t.Fatalf("Response expected was %s, but got %s", expectedMap, actualMap)
 	}
 
+	// The expected rspauth depends on the cnonce, use the one from the example in RFC 2831
+	mechanism.cnonce = "OA6MHXh6VqTrRk"
 	serverResponse := []byte("rspauth=ea40f60335c427b5527b84dbabcdfffd")
 	response, err = client.Step([]byte(serverResponse))
+	if err != nil {
+		t.Fatal(err)
+	}
 	if !client.Complete() {
 		t.Fatal("Challenge should have completed")
 	}
@@ -188,5 +193,18 @@ func TestDigestMD5MalformedChallenge(t *testing.T) {
 	// A directive with an empty value is not an error, but it must not panic either
 	if _, err := parseChallenge([]byte("realm=")); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestDigestMD5WrongRspauth(t *testing.T) {
+	client := NewSaslClient("localhost", NewDigestMD5Mechanism("imap", "user", "pass"))
+	if _, err := client.Step([]byte(`realm="r",nonce="n",qop="auth"`)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := client.Step([]byte("rspauth=00000000000000000000000000000000")); err == nil {
+		t.Fatal("Expected an error for a wrong rspauth")
+	}
+	if client.Complete() {
+		t.Fatal("Client can't be complete if the server failed to authenticate")
 	}
 }
