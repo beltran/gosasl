@@ -30,7 +30,10 @@ type GSSAPIMechanism struct {
 
 // NewGSSAPIMechanism returns a new GSSAPIMechanism
 func NewGSSAPIMechanism(service string) (mechanism *GSSAPIMechanism, err error) {
-	context := newGSSAPIContext()
+	context, err := newGSSAPIContext()
+	if err != nil {
+		return nil, err
+	}
 	mechanism = &GSSAPIMechanism{
 		config:           newDefaultConfig("GSSAPI"),
 		service:          service,
@@ -213,19 +216,19 @@ type GSSAPIContext struct {
 }
 
 //
-func newGSSAPIContext() *GSSAPIContext {
+func newGSSAPIContext() (*GSSAPIContext, error) {
 	var c = &GSSAPIContext{
 		reqFlags: uint32(gssapi.GSS_C_INTEG_FLAG) + uint32(gssapi.GSS_C_MUTUAL_FLAG) + uint32(gssapi.GSS_C_SEQUENCE_FLAG) + uint32(gssapi.GSS_C_CONF_FLAG),
 	}
 	prefix := "gosasl-client"
 	err := loadlib(c.DebugLog, prefix, c)
 	if err != nil {
-		log.Fatal(err)
+		return nil, err
 	}
 
 	j, _ := json.MarshalIndent(c, "", "  ")
 	c.Debug(fmt.Sprintf("Config: %s", string(j)))
-	return c
+	return c, nil
 }
 
 // InitClientContext initializes the context and gets the response(token)
@@ -245,7 +248,10 @@ func initClientContext(c *GSSAPIContext, service string, inputToken []byte) erro
 		}
 	}
 
-	preparedName := prepareServiceName(c)
+	preparedName, err := prepareServiceName(c)
+	if err != nil {
+		return err
+	}
 	defer preparedName.Release()
 
 	// Error is purposedly ignored.
@@ -350,24 +356,25 @@ func loadlib(debug bool, prefix string, c *GSSAPIContext) error {
 	return nil
 }
 
-func prepareServiceName(c *GSSAPIContext) *gssapi.Name {
+func prepareServiceName(c *GSSAPIContext) (*gssapi.Name, error) {
 	if c.ServiceName == "" {
-		log.Fatal("Need a --service-name")
+		return nil, fmt.Errorf("a service name is needed")
 	}
 
 	nameBuf, err := c.MakeBufferString(c.ServiceName)
 	defer nameBuf.Release()
 	if err != nil {
-		log.Fatal(err)
+		return nil, err
 	}
 
 	name, err := nameBuf.Name(c.GSS_KRB5_NT_PRINCIPAL_NAME)
 	if err != nil {
-		log.Fatal(err)
+		return nil, err
 	}
-	if name.String() != c.ServiceName {
-		log.Fatalf("name: got %q, expected %q", name.String(), c.ServiceName)
+	if displayName := name.String(); displayName != c.ServiceName {
+		name.Release()
+		return nil, fmt.Errorf("name: got %q, expected %q", displayName, c.ServiceName)
 	}
 
-	return name
+	return name, nil
 }
