@@ -104,7 +104,7 @@ func (m *GSSAPIMechanism) step(challenge []byte) ([]byte, error) {
 		m.qop, err = m.selectQop(qopBits)
 		// The client doesn't support or want any of the security layers offered by the server
 		if err != nil {
-			m.MaxLength = 0
+			return nil, err
 		}
 
 		header := make([]byte, 4)
