@@ -3,9 +3,9 @@ package gosasl
 import (
 	"crypto/hmac"
 	"crypto/md5"
+	"crypto/rand"
 	"encoding/hex"
 	"fmt"
-	"math/rand"
 	"regexp"
 	"strconv"
 	"strings"
@@ -260,14 +260,13 @@ func (m *DigestMD5Mechanism) start() ([]byte, error) {
 	return m.step(nil)
 }
 
-var letters = []rune("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789")
-
-func randSeq(n int) string {
-	b := make([]rune, n)
-	for i := range b {
-		b[i] = letters[rand.Intn(len(letters))]
+// newCnonce returns a random client nonce
+func newCnonce() (string, error) {
+	b := make([]byte, 16)
+	if _, err := rand.Read(b); err != nil {
+		return "", err
 	}
-	return string(b)
+	return hex.EncodeToString(b), nil
 }
 
 func (m *DigestMD5Mechanism) authenticate(digestUri string, challengeMap map[string]string) error {
@@ -358,7 +357,10 @@ func (m *DigestMD5Mechanism) step(challenge []byte) ([]byte, error) {
 		return nil, err
 	}
 	if m.nonceCount == 0 {
-		m.cnonce = randSeq(14)
+		m.cnonce, err = newCnonce()
+		if err != nil {
+			return nil, err
+		}
 	}
 	m.nonceCount++
 
