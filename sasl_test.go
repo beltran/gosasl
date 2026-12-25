@@ -167,7 +167,7 @@ func TestAnonymousEncodeDecode(t *testing.T) {
 }
 
 func TestParseChallenge(t *testing.T) {
-	c, err := parseChallenge([]byte(`realm="a \"b\" \\c", nonce="x=,y" ,,qop="auth,auth-int",charset=utf-8,algorithm=md5-sess`))
+	c, err := parseChallenge([]byte(`novalue,realm="a \"b\" \\c", nonce="x=,y" ,,qop="auth,auth-int",other, charset=utf-8,algorithm=md5-sess,last`))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -184,7 +184,7 @@ func TestParseChallenge(t *testing.T) {
 }
 
 func TestDigestMD5MalformedChallenge(t *testing.T) {
-	for _, challenge := range []string{"garbage", `nonce="abc",garbage`, `nonce="abc`, `nonce="`} {
+	for _, challenge := range []string{"", "garbage", `nonce="abc`, `nonce="`, `realm="r",qop="auth"`, `realm="r",nonce=""`} {
 		client := NewSaslClient("localhost", NewDigestMD5Mechanism("imap", "user", "pass"))
 		if _, err := client.Step([]byte(challenge)); err == nil {
 			t.Fatalf("Expected an error for challenge %q", challenge)

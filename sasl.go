@@ -208,15 +208,17 @@ func parseChallenge(challenge []byte) (map[string]string, error) {
 	for {
 		// Empty elements are allowed in the list of directives
 		s = strings.TrimLeft(s, ", \t\r\n")
-		if s == "" {
+		sep := strings.IndexAny(s, "=,")
+		if sep == -1 {
 			return c, nil
 		}
-		eq := strings.Index(s, "=")
-		if eq == -1 {
-			return nil, fmt.Errorf("malformed challenge: directive without a value")
+		if s[sep] == ',' {
+			// Ignore directives without a value
+			s = s[sep:]
+			continue
 		}
-		key := strings.TrimSpace(s[:eq])
-		s = strings.TrimLeft(s[eq+1:], " \t\r\n")
+		key := strings.TrimSpace(s[:sep])
+		s = strings.TrimLeft(s[sep+1:], " \t\r\n")
 
 		if !strings.HasPrefix(s, "\"") {
 			end := strings.Index(s, ",")
@@ -351,9 +353,13 @@ func (m *DigestMD5Mechanism) step(challenge []byte) ([]byte, error) {
 	}
 
 	// Prepare response variables
-	if m.nonce != c["nonce"] {
+	nonce := c["nonce"]
+	if nonce == "" {
+		return nil, fmt.Errorf("malformed challenge: the nonce is missing")
+	}
+	if m.nonce != nonce {
 		// The nonce count is the number of requests sent with the same nonce
-		m.nonce = c["nonce"]
+		m.nonce = nonce
 		m.nonceCount = 0
 	}
 	// The key hash depends on the realm sent in the challenge
