@@ -5,6 +5,7 @@ package gosasl
 import (
 	"encoding/binary"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"os"
@@ -12,6 +13,8 @@ import (
 
 	"github.com/beltran/gssapi"
 )
+
+var errNoContext = errors.New("the GSSAPI context isn't established or was disposed")
 
 // GSSAPIMechanism corresponds to GSSAPI SASL mechanism
 type GSSAPIMechanism struct {
@@ -51,6 +54,9 @@ func (m *GSSAPIMechanism) start() ([]byte, error) {
 }
 
 func (m *GSSAPIMechanism) step(challenge []byte) ([]byte, error) {
+	m.context.mu.Lock()
+	defer m.context.mu.Unlock()
+
 	var serviceHostQualified string
 	var fullServiceName string
 	// Allows to use a service principal designated for another host to still be used.
@@ -168,6 +174,8 @@ func (m GSSAPIMechanism) encode(outgoing []byte) ([]byte, error) {
 		if m.qop == QOP_TO_FLAG[AUTH_CONF] {
 			conf_flag = true
 		}
+		m.context.mu.RLock()
+		defer m.context.mu.RUnlock()
 		return m.context.wrap(deepCopy(outgoing), conf_flag)
 	}
 }
@@ -176,6 +184,8 @@ func (m GSSAPIMechanism) decode(incoming []byte) ([]byte, error) {
 	if m.qop == QOP_TO_FLAG[AUTH] {
 		return incoming, nil
 	}
+	m.context.mu.RLock()
+	defer m.context.mu.RUnlock()
 	return m.context.unwrap(deepCopy(incoming))
 }
 
@@ -188,6 +198,8 @@ func deepCopy(original []byte) []byte {
 }
 
 func (m GSSAPIMechanism) dispose() {
+	m.context.mu.Lock()
+	defer m.context.mu.Unlock()
 	m.context.dispose()
 }
 
@@ -205,6 +217,10 @@ type GSSAPIContext struct {
 
 	*gssapi.Lib `json:"-"`
 	loadonce    sync.Once
+
+	// Connections can be closed while another goroutine is using them. Since
+	// dispose frees contextId, it has to wait for the calls in progress.
+	mu sync.RWMutex
 
 	// Service credentials loaded from keytab
 	credential     *gssapi.CredId
@@ -277,6 +293,9 @@ func (c *GSSAPIContext) wrap(original []byte, conf_flag bool) (wrapped []byte, e
 	if original == nil {
 		return
 	}
+	if c.contextId == nil {
+		return nil, errNoContext
+	}
 	_original, err := c.MakeBufferBytes(original)
 	defer _original.Release()
 
@@ -295,6 +314,9 @@ func (c *GSSAPIContext) wrap(original []byte, conf_flag bool) (wrapped []byte, e
 func (c *GSSAPIContext) unwrap(original []byte) (unwrapped []byte, err error) {
 	if original == nil {
 		return
+	}
+	if c.contextId == nil {
+		return nil, errNoContext
 	}
 	_original, err := c.MakeBufferBytes(original)
 	defer _original.Release()

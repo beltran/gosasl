@@ -56,3 +56,44 @@ func TestGSSAPIErrorAfterDispose(t *testing.T) {
 		t.Fatal("Expected a message in the error")
 	}
 }
+
+func TestGSSAPIWithoutContext(t *testing.T) {
+	mechanism, err := NewGSSAPIMechanism("hive")
+	if err != nil {
+		t.Fatal(err)
+	}
+	client := NewSaslClient("localhost", mechanism)
+	check := func(when string) {
+		if _, err := client.Encode([]byte("data")); err != errNoContext {
+			t.Fatalf("Unexpected error from Encode %s: %v", when, err)
+		}
+		if _, err := client.Decode([]byte("data")); err != errNoContext {
+			t.Fatalf("Unexpected error from Decode %s: %v", when, err)
+		}
+	}
+	check("before the negotiation")
+	mechanism.context.contextId = mechanism.context.NewCtxId()
+	client.Dispose()
+	check("after Dispose")
+}
+
+// Run with -race to detect that the context is used while it's being freed
+func TestGSSAPIDisposeWhileInUse(t *testing.T) {
+	mechanism, err := NewGSSAPIMechanism("hive")
+	if err != nil {
+		t.Fatal(err)
+	}
+	mechanism.context.contextId = mechanism.context.NewCtxId()
+	client := NewSaslClient("localhost", mechanism)
+	started, done := make(chan bool), make(chan bool)
+	go func() {
+		defer close(done)
+		close(started)
+		for err := error(nil); err != errNoContext; {
+			_, err = client.Decode([]byte("data"))
+		}
+	}()
+	<-started
+	client.Dispose()
+	<-done
+}
