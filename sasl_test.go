@@ -264,3 +264,15 @@ func TestDigestMD5SendsAuthorizationId(t *testing.T) {
 		t.Fatalf("Unexpected authzid %s in %s", authzID, response)
 	}
 }
+
+func TestDigestMD5Dispose(t *testing.T) {
+	mechanism := NewDigestMD5Mechanism("imap", "user", "pass")
+	client := NewSaslClient("localhost", mechanism)
+	if _, err := client.Step([]byte(`realm="r",nonce="n",qop="auth"`)); err != nil {
+		t.Fatal(err)
+	}
+	client.Dispose()
+	if mechanism.password != "" || mechanism.keyHash != "" {
+		t.Fatal("Dispose should remove the credentials")
+	}
+}

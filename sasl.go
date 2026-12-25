@@ -396,6 +396,7 @@ func (m *DigestMD5Mechanism) decode(incoming []byte) ([]byte, error) {
 
 func (m *DigestMD5Mechanism) dispose() {
 	m.password = ""
+	m.keyHash = ""
 }
 
 func (m *DigestMD5Mechanism) getConfig() *MechanismConfig {
