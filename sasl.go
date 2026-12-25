@@ -3,11 +3,10 @@ package gosasl
 import (
 	"crypto/hmac"
 	"crypto/md5"
+	"crypto/rand"
 	"encoding/hex"
 	"fmt"
-	"math/rand"
 	"regexp"
-	"strconv"
 	"strings"
 )
 
@@ -86,12 +85,12 @@ func (m *AnonymousMechanism) step([]byte) ([]byte, error) {
 	return []byte("Anonymous, None"), nil
 }
 
-func (m *AnonymousMechanism) encode([]byte) ([]byte, error) {
-	return nil, nil
+func (m *AnonymousMechanism) encode(outgoing []byte) ([]byte, error) {
+	return outgoing, nil
 }
 
-func (m *AnonymousMechanism) decode([]byte) ([]byte, error) {
-	return nil, nil
+func (m *AnonymousMechanism) decode(incoming []byte) ([]byte, error) {
+	return incoming, nil
 }
 
 func (m *AnonymousMechanism) dispose() {}
@@ -158,9 +157,16 @@ type CramMD5Mechanism struct {
 // NewCramMD5Mechanism returns a new PlainMechanism
 func NewCramMD5Mechanism(username string, password string) *CramMD5Mechanism {
 	plain := NewPlainMechanism(username, password)
+	plain.mechanismConfig.name = "CRAM-MD5"
 	return &CramMD5Mechanism{
 		plain,
 	}
+}
+
+// start must be defined here: the one promoted from PlainMechanism would call
+// PlainMechanism.step and send the password in the clear.
+func (m *CramMD5Mechanism) start() ([]byte, error) {
+	return m.step(nil)
 }
 
 func (m *CramMD5Mechanism) step(challenge []byte) ([]byte, error) {
@@ -174,7 +180,7 @@ func (m *CramMD5Mechanism) step(challenge []byte) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	return append([]byte(fmt.Sprintf("%s ", m.username)), hash.Sum(nil)...), nil
+	return []byte(m.username + " " + hex.EncodeToString(hash.Sum(nil))), nil
 }
 
 // DigestMD5Mechanism corresponds to PLAIN SASL mechanism
@@ -193,38 +199,58 @@ type DigestMD5Mechanism struct {
 }
 
 // parseChallenge turns the challenge string into a map
-func parseChallenge(challenge []byte) map[string]string {
+func parseChallenge(challenge []byte) (map[string]string, error) {
 	s := string(challenge)
 
 	c := make(map[string]string)
 
-	for len(s) > 0 {
-		eq := strings.Index(s, "=")
-		key := s[:eq]
-		s = s[eq+1:]
-		isQuoted := false
-		search := ","
-		if s[0:1] == "\"" {
-			isQuoted = true
-			search = "\""
-			s = s[1:]
+	for {
+		// Empty elements are allowed in the list of directives
+		s = strings.TrimLeft(s, ", \t\r\n")
+		sep := strings.IndexAny(s, "=,")
+		if sep == -1 {
+			return c, nil
 		}
-		co := strings.Index(s, search)
-		if co == -1 {
-			co = len(s)
+		if s[sep] == ',' {
+			// Ignore directives without a value
+			s = s[sep:]
+			continue
 		}
-		val := s[:co]
-		if isQuoted && len(s) > len(val)+1 {
-			s = s[co+2:]
-		} else if co < len(s) {
-			s = s[co+1:]
-		} else {
-			s = ""
-		}
-		c[key] = val
-	}
+		key := strings.TrimSpace(s[:sep])
+		s = strings.TrimLeft(s[sep+1:], " \t\r\n")
 
-	return c
+		if !strings.HasPrefix(s, "\"") {
+			end := strings.Index(s, ",")
+			if end == -1 {
+				end = len(s)
+			}
+			c[key] = strings.TrimSpace(s[:end])
+			s = s[end:]
+			continue
+		}
+
+		// Quoted value, a backslash escapes the character after it
+		var val []byte
+		i := 1
+		for i < len(s) && s[i] != '"' {
+			if s[i] == '\\' && i+1 < len(s) {
+				i++
+			}
+			val = append(val, s[i])
+			i++
+		}
+		if i >= len(s) {
+			return nil, fmt.Errorf("malformed challenge: unterminated quoted value")
+		}
+		c[key] = string(val)
+		s = s[i+1:]
+	}
+}
+
+// quote turns a value into a quoted string. strconv.Quote can't be used because
+// it also escapes other characters, and \t is just a t for the server.
+func quote(s string) string {
+	return `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(s) + `"`
 }
 
 // NewDigestMD5Mechanism returns a new PlainMechanism
@@ -241,22 +267,17 @@ func (m *DigestMD5Mechanism) start() ([]byte, error) {
 	return m.step(nil)
 }
 
-var letters = []rune("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789")
-
-func randSeq(n int) string {
-	b := make([]rune, n)
-	for i := range b {
-		b[i] = letters[rand.Intn(len(letters))]
+// newCnonce returns a random client nonce
+func newCnonce() (string, error) {
+	b := make([]byte, 16)
+	if _, err := rand.Read(b); err != nil {
+		return "", err
 	}
-	return string(b)
+	return hex.EncodeToString(b), nil
 }
 
 func (m *DigestMD5Mechanism) authenticate(digestUri string, challengeMap map[string]string) error {
 	a2String := ":" + digestUri
-
-	if m.auth != "auth" {
-		a2String += ":00000000000000000000000000000000"
-	}
 
 	if m.getHash(digestUri, a2String, challengeMap) != challengeMap["rspauth"] {
 		return fmt.Errorf("authenticate failed")
@@ -300,41 +321,81 @@ func (m *DigestMD5Mechanism) getHash(digestUri string, a2String string, c map[st
 
 }
 
+// selectDigestQop chooses the qop among the ones offered by the server. Only
+// auth is supported, since encode and decode don't implement a security layer.
+func selectDigestQop(c map[string]string) (string, error) {
+	offered, ok := c["qop"]
+	if !ok {
+		// RFC 2831: if the directive is not present it defaults to auth
+		return AUTH, nil
+	}
+	for _, qop := range strings.Split(offered, ",") {
+		if strings.TrimSpace(qop) == AUTH {
+			return AUTH, nil
+		}
+	}
+	return "", fmt.Errorf("DIGEST-MD5 only supports qop %q, but the server offered %q", AUTH, offered)
+}
+
 func (m *DigestMD5Mechanism) step(challenge []byte) ([]byte, error) {
 	if challenge == nil {
 		return nil, nil
 	}
 
 	// Create map of challenge
-	c := parseChallenge(challenge)
+	c, err := parseChallenge(challenge)
+	if err != nil {
+		return nil, err
+	}
 	digestUri := m.service + "/" + m.host
 
 	if _, ok := c["rspauth"]; ok {
+		if err := m.authenticate(digestUri, c); err != nil {
+			return nil, err
+		}
 		m.mechanismConfig.complete = true
-		return nil, m.authenticate(digestUri, c)
+		return nil, nil
 	}
 
+	// Another challenge starts the negotiation again
+	m.mechanismConfig.complete = false
+
 	// Prepare response variables
-	m.nonce = c["nonce"]
-	m.auth = c["qop"]
+	nonce := c["nonce"]
+	if nonce == "" {
+		return nil, fmt.Errorf("malformed challenge: the nonce is missing")
+	}
+	if m.nonce != nonce {
+		// The nonce count is the number of requests sent with the same nonce
+		m.nonce = nonce
+		m.nonceCount = 0
+	}
+	// The key hash depends on the realm sent in the challenge
+	m.keyHash = ""
+	m.auth, err = selectDigestQop(c)
+	if err != nil {
+		return nil, err
+	}
 	if m.nonceCount == 0 {
-		m.cnonce = randSeq(14)
+		m.cnonce, err = newCnonce()
+		if err != nil {
+			return nil, err
+		}
 	}
 	m.nonceCount++
 
-	// Create a2: HEX(H(AUTHENTICATE:digest-uri-value:00000000000000000000000000000000))
+	// Create a2: HEX(H(AUTHENTICATE:digest-uri-value))
 	a2String := "AUTHENTICATE:" + digestUri
 
-	maxBuf := ""
-	if c["qop"] != AUTH {
-		a2String += ":00000000000000000000000000000000"
-		maxBuf = ",maxbuf=16777215"
-	}
 	// Set nonce count nc
 	nc := fmt.Sprintf("%08x", m.nonceCount)
 	// Create final response sent to server
-	resp := "qop=" + c["qop"] + ",realm=" + strconv.Quote(c["realm"]) + ",username=" + strconv.Quote(m.username) + ",nonce=" + strconv.Quote(m.nonce) +
-		",cnonce=" + strconv.Quote(m.cnonce) + ",nc=" + nc + ",digest-uri=" + strconv.Quote(digestUri) + ",response=" + m.getHash(digestUri, a2String, c) + maxBuf
+	resp := "qop=" + m.auth + ",realm=" + quote(c["realm"]) + ",username=" + quote(m.username) + ",nonce=" + quote(m.nonce) +
+		",cnonce=" + quote(m.cnonce) + ",nc=" + nc + ",digest-uri=" + quote(digestUri) + ",response=" + m.getHash(digestUri, a2String, c)
+
+	if authzID := m.mechanismConfig.AuthorizationID; authzID != "" {
+		resp += ",authzid=" + quote(authzID)
+	}
 
 	return []byte(resp), nil
 }
@@ -349,6 +410,7 @@ func (m *DigestMD5Mechanism) decode(incoming []byte) ([]byte, error) {
 
 func (m *DigestMD5Mechanism) dispose() {
 	m.password = ""
+	m.keyHash = ""
 }
 
 func (m *DigestMD5Mechanism) getConfig() *MechanismConfig {

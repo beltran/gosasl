@@ -5,6 +5,7 @@ package gosasl
 import (
 	"encoding/binary"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"os"
@@ -12,6 +13,8 @@ import (
 
 	"github.com/beltran/gssapi"
 )
+
+var errNoContext = errors.New("the GSSAPI context isn't established or was disposed")
 
 // GSSAPIMechanism corresponds to GSSAPI SASL mechanism
 type GSSAPIMechanism struct {
@@ -30,7 +33,10 @@ type GSSAPIMechanism struct {
 
 // NewGSSAPIMechanism returns a new GSSAPIMechanism
 func NewGSSAPIMechanism(service string) (mechanism *GSSAPIMechanism, err error) {
-	context := newGSSAPIContext()
+	context, err := newGSSAPIContext()
+	if err != nil {
+		return nil, err
+	}
 	mechanism = &GSSAPIMechanism{
 		config:           newDefaultConfig("GSSAPI"),
 		service:          service,
@@ -48,6 +54,9 @@ func (m *GSSAPIMechanism) start() ([]byte, error) {
 }
 
 func (m *GSSAPIMechanism) step(challenge []byte) ([]byte, error) {
+	m.context.mu.Lock()
+	defer m.context.mu.Unlock()
+
 	var serviceHostQualified string
 	var fullServiceName string
 	// Allows to use a service principal designated for another host to still be used.
@@ -75,7 +84,10 @@ func (m *GSSAPIMechanism) step(challenge []byte) ([]byte, error) {
 
 		var srcName *gssapi.Name
 		if m.context.contextId != nil {
-			srcName, _, _, _, _, _, _, _ = m.context.contextId.InquireContext()
+			var targetName *gssapi.Name
+			srcName, targetName, _, _, _, _, _, _ = m.context.contextId.InquireContext()
+			defer srcName.Release()
+			defer targetName.Release()
 			if srcName != nil {
 				m.user = srcName.String()
 			}
@@ -104,7 +116,7 @@ func (m *GSSAPIMechanism) step(challenge []byte) ([]byte, error) {
 		m.qop, err = m.selectQop(qopBits)
 		// The client doesn't support or want any of the security layers offered by the server
 		if err != nil {
-			m.MaxLength = 0
+			return nil, err
 		}
 
 		header := make([]byte, 4)
@@ -124,9 +136,12 @@ func (m *GSSAPIMechanism) step(challenge []byte) ([]byte, error) {
 		}
 		out := append(header, []byte(name)...)
 		wrappedOut, err := m.context.wrap(out, false)
+		if err != nil {
+			return nil, err
+		}
 
 		m.config.complete = true
-		return wrappedOut, err
+		return wrappedOut, nil
 	}
 	return nil, fmt.Errorf("Error, this code should be unreachable")
 }
@@ -159,6 +174,8 @@ func (m GSSAPIMechanism) encode(outgoing []byte) ([]byte, error) {
 		if m.qop == QOP_TO_FLAG[AUTH_CONF] {
 			conf_flag = true
 		}
+		m.context.mu.RLock()
+		defer m.context.mu.RUnlock()
 		return m.context.wrap(deepCopy(outgoing), conf_flag)
 	}
 }
@@ -167,6 +184,8 @@ func (m GSSAPIMechanism) decode(incoming []byte) ([]byte, error) {
 	if m.qop == QOP_TO_FLAG[AUTH] {
 		return incoming, nil
 	}
+	m.context.mu.RLock()
+	defer m.context.mu.RUnlock()
 	return m.context.unwrap(deepCopy(incoming))
 }
 
@@ -179,6 +198,8 @@ func deepCopy(original []byte) []byte {
 }
 
 func (m GSSAPIMechanism) dispose() {
+	m.context.mu.Lock()
+	defer m.context.mu.Unlock()
 	m.context.dispose()
 }
 
@@ -197,6 +218,10 @@ type GSSAPIContext struct {
 	*gssapi.Lib `json:"-"`
 	loadonce    sync.Once
 
+	// Connections can be closed while another goroutine is using them. Since
+	// dispose frees contextId, it has to wait for the calls in progress.
+	mu sync.RWMutex
+
 	// Service credentials loaded from keytab
 	credential     *gssapi.CredId
 	token          []byte
@@ -207,19 +232,19 @@ type GSSAPIContext struct {
 }
 
 //
-func newGSSAPIContext() *GSSAPIContext {
+func newGSSAPIContext() (*GSSAPIContext, error) {
 	var c = &GSSAPIContext{
 		reqFlags: uint32(gssapi.GSS_C_INTEG_FLAG) + uint32(gssapi.GSS_C_MUTUAL_FLAG) + uint32(gssapi.GSS_C_SEQUENCE_FLAG) + uint32(gssapi.GSS_C_CONF_FLAG),
 	}
 	prefix := "gosasl-client"
 	err := loadlib(c.DebugLog, prefix, c)
 	if err != nil {
-		log.Fatal(err)
+		return nil, err
 	}
 
 	j, _ := json.MarshalIndent(c, "", "  ")
 	c.Debug(fmt.Sprintf("Config: %s", string(j)))
-	return c
+	return c, nil
 }
 
 // InitClientContext initializes the context and gets the response(token)
@@ -239,7 +264,10 @@ func initClientContext(c *GSSAPIContext, service string, inputToken []byte) erro
 		}
 	}
 
-	preparedName := prepareServiceName(c)
+	preparedName, err := prepareServiceName(c)
+	if err != nil {
+		return err
+	}
 	defer preparedName.Release()
 
 	// Error is purposedly ignored.
@@ -265,6 +293,9 @@ func (c *GSSAPIContext) wrap(original []byte, conf_flag bool) (wrapped []byte, e
 	if original == nil {
 		return
 	}
+	if c.contextId == nil {
+		return nil, errNoContext
+	}
 	_original, err := c.MakeBufferBytes(original)
 	defer _original.Release()
 
@@ -284,6 +315,9 @@ func (c *GSSAPIContext) unwrap(original []byte) (unwrapped []byte, err error) {
 	if original == nil {
 		return
 	}
+	if c.contextId == nil {
+		return nil, errNoContext
+	}
 	_original, err := c.MakeBufferBytes(original)
 	defer _original.Release()
 
@@ -300,10 +334,11 @@ func (c *GSSAPIContext) unwrap(original []byte) (unwrapped []byte, err error) {
 
 // Dispose releases the acquired memory and destroys sensitive information
 func (c *GSSAPIContext) dispose() error {
-	if c.contextId != nil {
-		return c.contextId.Unload()
-	}
-	return nil
+	// The library is left loaded on purpose: the errors it returned call into it
+	// to build their message, so using one after unloading it is a segfault.
+	err := c.contextId.DeleteSecContext()
+	c.contextId = nil
+	return err
 }
 
 // IntegAvail returns true in the integ_flag is available and therefore a security layer can be established
@@ -338,24 +373,25 @@ func loadlib(debug bool, prefix string, c *GSSAPIContext) error {
 	return nil
 }
 
-func prepareServiceName(c *GSSAPIContext) *gssapi.Name {
+func prepareServiceName(c *GSSAPIContext) (*gssapi.Name, error) {
 	if c.ServiceName == "" {
-		log.Fatal("Need a --service-name")
+		return nil, fmt.Errorf("a service name is needed")
 	}
 
 	nameBuf, err := c.MakeBufferString(c.ServiceName)
 	defer nameBuf.Release()
 	if err != nil {
-		log.Fatal(err)
+		return nil, err
 	}
 
 	name, err := nameBuf.Name(c.GSS_KRB5_NT_PRINCIPAL_NAME)
 	if err != nil {
-		log.Fatal(err)
+		return nil, err
 	}
-	if name.String() != c.ServiceName {
-		log.Fatalf("name: got %q, expected %q", name.String(), c.ServiceName)
+	if displayName := name.String(); displayName != c.ServiceName {
+		name.Release()
+		return nil, fmt.Errorf("name: got %q, expected %q", displayName, c.ServiceName)
 	}
 
-	return name
+	return name, nil
 }

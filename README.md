@@ -30,7 +30,7 @@ go get -tags kerberos github.com/beltran/gosasl
 		log.Fatal(err)
     }    
     conn = getConnection("somehost")
-    client := NewSaslClientWithMechanism("somehost", mechanism)
+    client := NewSaslClient("somehost", mechanism)
     response, err := client.Start()
     if err != nil {
 		log.Fatal(err)
