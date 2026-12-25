@@ -357,6 +357,9 @@ func (m *DigestMD5Mechanism) step(challenge []byte) ([]byte, error) {
 		return nil, nil
 	}
 
+	// Another challenge starts the negotiation again
+	m.mechanismConfig.complete = false
+
 	// Prepare response variables
 	nonce := c["nonce"]
 	if nonce == "" {

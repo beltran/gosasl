@@ -297,3 +297,25 @@ func TestDigestMD5Quoting(t *testing.T) {
 		t.Fatalf("The quote and the backslash should be escaped, got %q", response)
 	}
 }
+
+func TestDigestMD5NotCompleteAfterNewChallenge(t *testing.T) {
+	mechanism := NewDigestMD5Mechanism("imap", "user", "pass")
+	client := NewSaslClient("localhost", mechanism)
+	challenge := []byte(`realm="r",nonce="n",qop="auth"`)
+	if _, err := client.Step(challenge); err != nil {
+		t.Fatal(err)
+	}
+	rspauth := mechanism.getHash("imap/localhost", ":imap/localhost", map[string]string{"realm": "r"})
+	if _, err := client.Step([]byte("rspauth=" + rspauth)); err != nil {
+		t.Fatal(err)
+	}
+	if !client.Complete() {
+		t.Fatal("The negotiation should have completed")
+	}
+	if _, err := client.Step(challenge); err != nil {
+		t.Fatal(err)
+	}
+	if client.Complete() {
+		t.Fatal("Client can't be complete until the server authenticates again")
+	}
+}
