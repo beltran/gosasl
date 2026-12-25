@@ -253,6 +253,25 @@ func quote(s string) string {
 	return `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(s) + `"`
 }
 
+// supportsUTF8 returns true if the server sent the challenge in UTF-8 and accepts
+// it in the response. Otherwise both of them are in ISO 8859-1.
+func supportsUTF8(c map[string]string) bool {
+	return strings.EqualFold(c["charset"], "utf-8")
+}
+
+// toLatin1 converts a string to ISO 8859-1. If it has characters that aren't in
+// that charset the string is returned unchanged.
+func toLatin1(s string) string {
+	converted := make([]byte, 0, len(s))
+	for _, r := range s {
+		if r > 0xff {
+			return s
+		}
+		converted = append(converted, byte(r))
+	}
+	return string(converted)
+}
+
 // NewDigestMD5Mechanism returns a new PlainMechanism
 func NewDigestMD5Mechanism(service string, username string, password string) *DigestMD5Mechanism {
 	return &DigestMD5Mechanism{
@@ -288,7 +307,14 @@ func (m *DigestMD5Mechanism) authenticate(digestUri string, challengeMap map[str
 func (m *DigestMD5Mechanism) getHash(digestUri string, a2String string, c map[string]string) string {
 	// Create a1: HEX(H(H(username:realm:password):nonce:cnonce:authid))
 	if m.keyHash == "" {
-		x := m.username + ":" + c["realm"] + ":" + m.password
+		// RFC 2831: the username and the password are hashed in ISO 8859-1 when
+		// it's possible, even if they are sent in UTF-8. It doesn't say it for the
+		// realm, but Java requires it and Cyrus SASL accepts it.
+		realm := c["realm"]
+		if supportsUTF8(c) {
+			realm = toLatin1(realm)
+		}
+		x := toLatin1(m.username) + ":" + realm + ":" + toLatin1(m.password)
 		byteKeyHash := md5.Sum([]byte(x))
 		m.keyHash = string(byteKeyHash[:])
 	}
@@ -387,12 +413,17 @@ func (m *DigestMD5Mechanism) step(challenge []byte) ([]byte, error) {
 	// Create a2: HEX(H(AUTHENTICATE:digest-uri-value))
 	a2String := "AUTHENTICATE:" + digestUri
 
+	// The username is sent in UTF-8 only if the server supports it
+	username, charset := toLatin1(m.username), ""
+	if supportsUTF8(c) {
+		username, charset = m.username, ",charset=utf-8"
+	}
+
 	// Set nonce count nc
 	nc := fmt.Sprintf("%08x", m.nonceCount)
 	// Create final response sent to server
-	resp := "qop=" + m.auth + ",realm=" + quote(c["realm"]) + ",username=" + quote(m.username) + ",nonce=" + quote(m.nonce) +
-		",cnonce=" + quote(m.cnonce) + ",nc=" + nc + ",digest-uri=" + quote(digestUri) + ",response=" + m.getHash(digestUri, a2String, c)
-
+	resp := "qop=" + m.auth + ",realm=" + quote(c["realm"]) + ",username=" + quote(username) + ",nonce=" + quote(m.nonce) +
+		",cnonce=" + quote(m.cnonce) + ",nc=" + nc + ",digest-uri=" + quote(digestUri) + ",response=" + m.getHash(digestUri, a2String, c) + charset
 	if authzID := m.mechanismConfig.AuthorizationID; authzID != "" {
 		resp += ",authzid=" + quote(authzID)
 	}

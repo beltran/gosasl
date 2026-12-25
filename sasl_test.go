@@ -319,3 +319,57 @@ func TestDigestMD5NotCompleteAfterNewChallenge(t *testing.T) {
 		t.Fatal("Client can't be complete until the server authenticates again")
 	}
 }
+
+func TestToLatin1(t *testing.T) {
+	for s, expected := range map[string]string{
+		"":             "",
+		"user":         "user",
+		"jos\u00e9":    "jos\xe9",
+		"\u0080\u00ff": "\x80\xff",
+		"\u0100":       "\u0100",
+		"\u00e9\u20ac": "\u00e9\u20ac",
+		"jos\xe9":      "jos\xe9",
+	} {
+		if actual := toLatin1(s); actual != expected {
+			t.Fatalf("Expected %q for %q, but got %q", expected, s, actual)
+		}
+	}
+}
+
+// The cnonces and the responses are the ones sent by the client in OpenJDK
+func TestDigestMD5Charset(t *testing.T) {
+	for _, v := range []struct{ username, password, realm, charset, sentUsername, cnonce, response string }{
+		{"josé", "contraseña", "elwood.innosoft.com", "utf-8", "josé", "45IOvy54EdWgCmHCdiB1OqfsffyPm7Z1rfNee5lx", "0d7a83ef4f1ea4523cf0f32f876b9dbc"},
+		{"жук", "пароль", "elwood.innosoft.com", "utf-8", "жук", "fIN3VGUmFsBeE0Bjv/Zw5WsTlc73Dd9pLyocKvLG", "91c025320c359bd106d2a45321468c54"},
+		{"josé", "пароль", "elwood.innosoft.com", "utf-8", "josé", "1cNT6a1MdIG7MNRjgn7XxytKUyqXTsy6RG53GGKA", "1b36cef126a9717f259af6cc22d55069"},
+		{"josé", "contraseña", "münchen", "utf-8", "josé", "xrbKhjc+zBHKr2YyTnLEWpm9uEHE/qtNT9BvDy5m", "5902c8739bc77dc9b8c16a8773c6f723"},
+		{"josé", "contraseña", "elwood.innosoft.com", "", "jos\xe9", "75ssJ35KYYMn/w4ajZkYo+zjMYRbmoY5tWIM13sa", "c4caf42ab72e20101cfbc5d35bd240be"},
+		{"josé", "contraseña", "m\xfcnchen", "", "jos\xe9", "2rlK2OYu9aQI3SO6TsGMZb9ddE/Vnh6f0gaVciJY", "7405373250abd2e4c6159ccbac90306d"},
+		// This realm is in ISO 8859-1, although it's also valid UTF-8
+		{"josé", "contraseña", "\xc3\xa9", "", "jos\xe9", "ISBph94QWiWkikKvC14yqjKoM2Xxsk7Q0xDT39mg", "9a81c80dc66ea078498d890ff7c1f0ca"},
+	} {
+		mechanism := NewDigestMD5Mechanism("imap", v.username, v.password)
+		client := NewSaslClient("elwood.innosoft.com", mechanism)
+		challenge := `realm="` + v.realm + `",nonce="OA6MG9tEQGm2hh",qop="auth",algorithm=md5-sess`
+		if v.charset != "" {
+			challenge += ",charset=" + v.charset
+		}
+		response, err := client.Step([]byte(challenge))
+		if err != nil {
+			t.Fatal(err)
+		}
+		c, err := parseChallenge(response)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if c["charset"] != v.charset || c["username"] != v.sentUsername || c["realm"] != v.realm {
+			t.Fatalf("Unexpected charset, username or realm for %v: %q", v, response)
+		}
+
+		mechanism.cnonce = v.cnonce
+		digestUri := "imap/elwood.innosoft.com"
+		if actual := mechanism.getHash(digestUri, "AUTHENTICATE:"+digestUri, c); actual != v.response {
+			t.Fatalf("Expected response %s for %v, but got %s", v.response, v, actual)
+		}
+	}
+}
