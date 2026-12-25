@@ -158,9 +158,16 @@ type CramMD5Mechanism struct {
 // NewCramMD5Mechanism returns a new PlainMechanism
 func NewCramMD5Mechanism(username string, password string) *CramMD5Mechanism {
 	plain := NewPlainMechanism(username, password)
+	plain.mechanismConfig.name = "CRAM-MD5"
 	return &CramMD5Mechanism{
 		plain,
 	}
+}
+
+// start must be defined here: the one promoted from PlainMechanism would call
+// PlainMechanism.step and send the password in the clear.
+func (m *CramMD5Mechanism) start() ([]byte, error) {
+	return m.step(nil)
 }
 
 func (m *CramMD5Mechanism) step(challenge []byte) ([]byte, error) {

@@ -120,3 +120,17 @@ func TestDigestMD5Mechanism(t *testing.T) {
 
 	client.Dispose()
 }
+
+func TestCramMD5StartDoesNotSendPassword(t *testing.T) {
+	client := NewSaslClient("localhost", NewCramMD5Mechanism("user", "pass"))
+	response, err := client.Start()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(response) != 0 {
+		t.Fatalf("Start should not produce a response, got %q", response)
+	}
+	if client.Complete() {
+		t.Fatal("Client can't be complete before answering the challenge")
+	}
+}
