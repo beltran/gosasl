@@ -226,3 +226,29 @@ func TestDigestMD5SelectsQop(t *testing.T) {
 		t.Fatal("Expected an error when the server doesn't offer auth")
 	}
 }
+
+func TestDigestMD5NewChallenge(t *testing.T) {
+	mechanism := NewDigestMD5Mechanism("imap", "user", "pass")
+	client := NewSaslClient("localhost", mechanism)
+	step := func(challenge string) string {
+		response, err := client.Step([]byte(challenge))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return mapFromString(string(response))["nc"]
+	}
+
+	if nc := step(`realm="r1",nonce="n1",qop="auth"`); nc != "00000001" {
+		t.Fatalf("Unexpected nonce count %s", nc)
+	}
+	keyHash := mechanism.keyHash
+	if nc := step(`realm="r1",nonce="n1",qop="auth"`); nc != "00000002" {
+		t.Fatalf("The nonce count should increase for the same nonce, got %s", nc)
+	}
+	if nc := step(`realm="r2",nonce="n2",qop="auth"`); nc != "00000001" {
+		t.Fatalf("The nonce count should restart for a new nonce, got %s", nc)
+	}
+	if mechanism.keyHash == keyHash {
+		t.Fatal("The key hash should change with the realm")
+	}
+}

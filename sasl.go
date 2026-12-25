@@ -351,7 +351,13 @@ func (m *DigestMD5Mechanism) step(challenge []byte) ([]byte, error) {
 	}
 
 	// Prepare response variables
-	m.nonce = c["nonce"]
+	if m.nonce != c["nonce"] {
+		// The nonce count is the number of requests sent with the same nonce
+		m.nonce = c["nonce"]
+		m.nonceCount = 0
+	}
+	// The key hash depends on the realm sent in the challenge
+	m.keyHash = ""
 	m.auth, err = selectDigestQop(c)
 	if err != nil {
 		return nil, err
