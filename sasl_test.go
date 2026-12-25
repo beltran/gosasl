@@ -147,3 +147,16 @@ func TestCramMD5RFCExample(t *testing.T) {
 		t.Fatalf("Response expected was %q, but got %q", expected, response)
 	}
 }
+
+func TestAnonymousEncodeDecode(t *testing.T) {
+	client := NewSaslClient("localhost", NewAnonymousMechanism())
+	for name, f := range map[string]func([]byte) ([]byte, error){"Encode": client.Encode, "Decode": client.Decode} {
+		out, err := f([]byte("data"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if string(out) != "data" {
+			t.Fatalf("%s should return the data unchanged, got %q", name, out)
+		}
+	}
+}

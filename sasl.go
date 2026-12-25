@@ -86,12 +86,12 @@ func (m *AnonymousMechanism) step([]byte) ([]byte, error) {
 	return []byte("Anonymous, None"), nil
 }
 
-func (m *AnonymousMechanism) encode([]byte) ([]byte, error) {
-	return nil, nil
+func (m *AnonymousMechanism) encode(outgoing []byte) ([]byte, error) {
+	return outgoing, nil
 }
 
-func (m *AnonymousMechanism) decode([]byte) ([]byte, error) {
-	return nil, nil
+func (m *AnonymousMechanism) decode(incoming []byte) ([]byte, error) {
+	return incoming, nil
 }
 
 func (m *AnonymousMechanism) dispose() {}
