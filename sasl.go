@@ -379,6 +379,10 @@ func (m *DigestMD5Mechanism) step(challenge []byte) ([]byte, error) {
 	resp := "qop=" + m.auth + ",realm=" + strconv.Quote(c["realm"]) + ",username=" + strconv.Quote(m.username) + ",nonce=" + strconv.Quote(m.nonce) +
 		",cnonce=" + strconv.Quote(m.cnonce) + ",nc=" + nc + ",digest-uri=" + strconv.Quote(digestUri) + ",response=" + m.getHash(digestUri, a2String, c)
 
+	if authzID := m.mechanismConfig.AuthorizationID; authzID != "" {
+		resp += ",authzid=" + strconv.Quote(authzID)
+	}
+
 	return []byte(resp), nil
 }
 

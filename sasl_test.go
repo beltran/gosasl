@@ -252,3 +252,15 @@ func TestDigestMD5NewChallenge(t *testing.T) {
 		t.Fatal("The key hash should change with the realm")
 	}
 }
+
+func TestDigestMD5SendsAuthorizationId(t *testing.T) {
+	client := NewSaslClient("localhost", NewDigestMD5Mechanism("imap", "user", "pass"))
+	client.GetConfig().AuthorizationID = "authId"
+	response, err := client.Step([]byte(`realm="r",nonce="n",qop="auth"`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if authzID := mapFromString(string(response))["authzid"]; authzID != `"authId"` {
+		t.Fatalf("Unexpected authzid %s in %s", authzID, response)
+	}
+}
