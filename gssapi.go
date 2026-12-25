@@ -124,9 +124,12 @@ func (m *GSSAPIMechanism) step(challenge []byte) ([]byte, error) {
 		}
 		out := append(header, []byte(name)...)
 		wrappedOut, err := m.context.wrap(out, false)
+		if err != nil {
+			return nil, err
+		}
 
 		m.config.complete = true
-		return wrappedOut, err
+		return wrappedOut, nil
 	}
 	return nil, fmt.Errorf("Error, this code should be unreachable")
 }
