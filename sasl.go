@@ -273,10 +273,6 @@ func randSeq(n int) string {
 func (m *DigestMD5Mechanism) authenticate(digestUri string, challengeMap map[string]string) error {
 	a2String := ":" + digestUri
 
-	if m.auth != "auth" {
-		a2String += ":00000000000000000000000000000000"
-	}
-
 	if m.getHash(digestUri, a2String, challengeMap) != challengeMap["rspauth"] {
 		return fmt.Errorf("authenticate failed")
 	}
@@ -319,6 +315,22 @@ func (m *DigestMD5Mechanism) getHash(digestUri string, a2String string, c map[st
 
 }
 
+// selectDigestQop chooses the qop among the ones offered by the server. Only
+// auth is supported, since encode and decode don't implement a security layer.
+func selectDigestQop(c map[string]string) (string, error) {
+	offered, ok := c["qop"]
+	if !ok {
+		// RFC 2831: if the directive is not present it defaults to auth
+		return AUTH, nil
+	}
+	for _, qop := range strings.Split(offered, ",") {
+		if strings.TrimSpace(qop) == AUTH {
+			return AUTH, nil
+		}
+	}
+	return "", fmt.Errorf("DIGEST-MD5 only supports qop %q, but the server offered %q", AUTH, offered)
+}
+
 func (m *DigestMD5Mechanism) step(challenge []byte) ([]byte, error) {
 	if challenge == nil {
 		return nil, nil
@@ -341,25 +353,23 @@ func (m *DigestMD5Mechanism) step(challenge []byte) ([]byte, error) {
 
 	// Prepare response variables
 	m.nonce = c["nonce"]
-	m.auth = c["qop"]
+	m.auth, err = selectDigestQop(c)
+	if err != nil {
+		return nil, err
+	}
 	if m.nonceCount == 0 {
 		m.cnonce = randSeq(14)
 	}
 	m.nonceCount++
 
-	// Create a2: HEX(H(AUTHENTICATE:digest-uri-value:00000000000000000000000000000000))
+	// Create a2: HEX(H(AUTHENTICATE:digest-uri-value))
 	a2String := "AUTHENTICATE:" + digestUri
 
-	maxBuf := ""
-	if c["qop"] != AUTH {
-		a2String += ":00000000000000000000000000000000"
-		maxBuf = ",maxbuf=16777215"
-	}
 	// Set nonce count nc
 	nc := fmt.Sprintf("%08x", m.nonceCount)
 	// Create final response sent to server
-	resp := "qop=" + c["qop"] + ",realm=" + strconv.Quote(c["realm"]) + ",username=" + strconv.Quote(m.username) + ",nonce=" + strconv.Quote(m.nonce) +
-		",cnonce=" + strconv.Quote(m.cnonce) + ",nc=" + nc + ",digest-uri=" + strconv.Quote(digestUri) + ",response=" + m.getHash(digestUri, a2String, c) + maxBuf
+	resp := "qop=" + m.auth + ",realm=" + strconv.Quote(c["realm"]) + ",username=" + strconv.Quote(m.username) + ",nonce=" + strconv.Quote(m.nonce) +
+		",cnonce=" + strconv.Quote(m.cnonce) + ",nc=" + nc + ",digest-uri=" + strconv.Quote(digestUri) + ",response=" + m.getHash(digestUri, a2String, c)
 
 	return []byte(resp), nil
 }

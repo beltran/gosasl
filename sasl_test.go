@@ -208,3 +208,21 @@ func TestDigestMD5WrongRspauth(t *testing.T) {
 		t.Fatal("Client can't be complete if the server failed to authenticate")
 	}
 }
+
+func TestDigestMD5SelectsQop(t *testing.T) {
+	for _, qop := range []string{"", `,qop="auth"`, `,qop="auth-conf, auth-int, auth"`} {
+		client := NewSaslClient("localhost", NewDigestMD5Mechanism("imap", "user", "pass"))
+		response, err := client.Step([]byte(`realm="r",nonce="n"` + qop))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if actual := mapFromString(string(response))["qop"]; actual != "auth" {
+			t.Fatalf("Expected qop auth for challenge %q, but got %q", qop, actual)
+		}
+	}
+
+	client := NewSaslClient("localhost", NewDigestMD5Mechanism("imap", "user", "pass"))
+	if _, err := client.Step([]byte(`realm="r",nonce="n",qop="auth-int,auth-conf"`)); err == nil {
+		t.Fatal("Expected an error when the server doesn't offer auth")
+	}
+}
