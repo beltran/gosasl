@@ -75,7 +75,10 @@ func (m *GSSAPIMechanism) step(challenge []byte) ([]byte, error) {
 
 		var srcName *gssapi.Name
 		if m.context.contextId != nil {
-			srcName, _, _, _, _, _, _, _ = m.context.contextId.InquireContext()
+			var targetName *gssapi.Name
+			srcName, targetName, _, _, _, _, _, _ = m.context.contextId.InquireContext()
+			defer srcName.Release()
+			defer targetName.Release()
 			if srcName != nil {
 				m.user = srcName.String()
 			}
@@ -304,7 +307,13 @@ func (c *GSSAPIContext) unwrap(original []byte) (unwrapped []byte, err error) {
 // Dispose releases the acquired memory and destroys sensitive information
 func (c *GSSAPIContext) dispose() error {
 	if c.contextId != nil {
-		return c.contextId.Unload()
+		// Unload only closes the library, so the context has to be deleted first
+		err := c.contextId.DeleteSecContext()
+		if unloadErr := c.contextId.Unload(); err == nil {
+			err = unloadErr
+		}
+		c.contextId = nil
+		return err
 	}
 	return nil
 }
