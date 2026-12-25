@@ -67,7 +67,7 @@ func TestCramMD5Mechanism(t *testing.T) {
 		t.Fatal("Challenge should have completed")
 	}
 
-	var expected = []byte{117, 115, 101, 114, 32, 182, 240, 88, 240, 136, 183, 51, 193, 125, 1, 166, 33, 169, 193, 157, 192}
+	var expected = []byte("user b6f058f088b733c17d01a621a9c19dc0")
 
 	if !reflect.DeepEqual(response, expected) {
 		t.Fatalf("Response expected was %x, but got %x", expected, response)
@@ -132,5 +132,18 @@ func TestCramMD5StartDoesNotSendPassword(t *testing.T) {
 	}
 	if client.Complete() {
 		t.Fatal("Client can't be complete before answering the challenge")
+	}
+}
+
+// Example from RFC 2195, section 2
+func TestCramMD5RFCExample(t *testing.T) {
+	client := NewSaslClient("localhost", NewCramMD5Mechanism("tim", "tanstaaftanstaaf"))
+	response, err := client.Step([]byte("<1896.697170952@postoffice.reston.mci.net>"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	expected := "tim b913a602c7eda7a495b4e6e7334d3890"
+	if string(response) != expected {
+		t.Fatalf("Response expected was %q, but got %q", expected, response)
 	}
 }

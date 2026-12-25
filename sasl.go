@@ -181,7 +181,7 @@ func (m *CramMD5Mechanism) step(challenge []byte) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	return append([]byte(fmt.Sprintf("%s ", m.username)), hash.Sum(nil)...), nil
+	return []byte(m.username + " " + hex.EncodeToString(hash.Sum(nil))), nil
 }
 
 // DigestMD5Mechanism corresponds to PLAIN SASL mechanism
