@@ -200,38 +200,50 @@ type DigestMD5Mechanism struct {
 }
 
 // parseChallenge turns the challenge string into a map
-func parseChallenge(challenge []byte) map[string]string {
+func parseChallenge(challenge []byte) (map[string]string, error) {
 	s := string(challenge)
 
 	c := make(map[string]string)
 
-	for len(s) > 0 {
+	for {
+		// Empty elements are allowed in the list of directives
+		s = strings.TrimLeft(s, ", \t\r\n")
+		if s == "" {
+			return c, nil
+		}
 		eq := strings.Index(s, "=")
-		key := s[:eq]
-		s = s[eq+1:]
-		isQuoted := false
-		search := ","
-		if s[0:1] == "\"" {
-			isQuoted = true
-			search = "\""
-			s = s[1:]
+		if eq == -1 {
+			return nil, fmt.Errorf("malformed challenge: directive without a value")
 		}
-		co := strings.Index(s, search)
-		if co == -1 {
-			co = len(s)
-		}
-		val := s[:co]
-		if isQuoted && len(s) > len(val)+1 {
-			s = s[co+2:]
-		} else if co < len(s) {
-			s = s[co+1:]
-		} else {
-			s = ""
-		}
-		c[key] = val
-	}
+		key := strings.TrimSpace(s[:eq])
+		s = strings.TrimLeft(s[eq+1:], " \t\r\n")
 
-	return c
+		if !strings.HasPrefix(s, "\"") {
+			end := strings.Index(s, ",")
+			if end == -1 {
+				end = len(s)
+			}
+			c[key] = strings.TrimSpace(s[:end])
+			s = s[end:]
+			continue
+		}
+
+		// Quoted value, a backslash escapes the character after it
+		var val []byte
+		i := 1
+		for i < len(s) && s[i] != '"' {
+			if s[i] == '\\' && i+1 < len(s) {
+				i++
+			}
+			val = append(val, s[i])
+			i++
+		}
+		if i >= len(s) {
+			return nil, fmt.Errorf("malformed challenge: unterminated quoted value")
+		}
+		c[key] = string(val)
+		s = s[i+1:]
+	}
 }
 
 // NewDigestMD5Mechanism returns a new PlainMechanism
@@ -313,7 +325,10 @@ func (m *DigestMD5Mechanism) step(challenge []byte) ([]byte, error) {
 	}
 
 	// Create map of challenge
-	c := parseChallenge(challenge)
+	c, err := parseChallenge(challenge)
+	if err != nil {
+		return nil, err
+	}
 	digestUri := m.service + "/" + m.host
 
 	if _, ok := c["rspauth"]; ok {

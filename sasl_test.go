@@ -160,3 +160,33 @@ func TestAnonymousEncodeDecode(t *testing.T) {
 		}
 	}
 }
+
+func TestParseChallenge(t *testing.T) {
+	c, err := parseChallenge([]byte(`realm="a \"b\" \\c", nonce="x=,y" ,,qop="auth,auth-int",charset=utf-8,algorithm=md5-sess`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	expected := map[string]string{
+		"realm":     `a "b" \c`,
+		"nonce":     "x=,y",
+		"qop":       "auth,auth-int",
+		"charset":   "utf-8",
+		"algorithm": "md5-sess",
+	}
+	if !reflect.DeepEqual(c, expected) {
+		t.Fatalf("Expected %v, but got %v", expected, c)
+	}
+}
+
+func TestDigestMD5MalformedChallenge(t *testing.T) {
+	for _, challenge := range []string{"garbage", `nonce="abc",garbage`, `nonce="abc`, `nonce="`} {
+		client := NewSaslClient("localhost", NewDigestMD5Mechanism("imap", "user", "pass"))
+		if _, err := client.Step([]byte(challenge)); err == nil {
+			t.Fatalf("Expected an error for challenge %q", challenge)
+		}
+	}
+	// A directive with an empty value is not an error, but it must not panic either
+	if _, err := parseChallenge([]byte("realm=")); err != nil {
+		t.Fatal(err)
+	}
+}
