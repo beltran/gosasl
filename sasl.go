@@ -7,7 +7,6 @@ import (
 	"encoding/hex"
 	"fmt"
 	"regexp"
-	"strconv"
 	"strings"
 )
 
@@ -248,6 +247,12 @@ func parseChallenge(challenge []byte) (map[string]string, error) {
 	}
 }
 
+// quote turns a value into a quoted string. strconv.Quote can't be used because
+// it also escapes other characters, and \t is just a t for the server.
+func quote(s string) string {
+	return `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(s) + `"`
+}
+
 // NewDigestMD5Mechanism returns a new PlainMechanism
 func NewDigestMD5Mechanism(service string, username string, password string) *DigestMD5Mechanism {
 	return &DigestMD5Mechanism{
@@ -382,11 +387,11 @@ func (m *DigestMD5Mechanism) step(challenge []byte) ([]byte, error) {
 	// Set nonce count nc
 	nc := fmt.Sprintf("%08x", m.nonceCount)
 	// Create final response sent to server
-	resp := "qop=" + m.auth + ",realm=" + strconv.Quote(c["realm"]) + ",username=" + strconv.Quote(m.username) + ",nonce=" + strconv.Quote(m.nonce) +
-		",cnonce=" + strconv.Quote(m.cnonce) + ",nc=" + nc + ",digest-uri=" + strconv.Quote(digestUri) + ",response=" + m.getHash(digestUri, a2String, c)
+	resp := "qop=" + m.auth + ",realm=" + quote(c["realm"]) + ",username=" + quote(m.username) + ",nonce=" + quote(m.nonce) +
+		",cnonce=" + quote(m.cnonce) + ",nc=" + nc + ",digest-uri=" + quote(digestUri) + ",response=" + m.getHash(digestUri, a2String, c)
 
 	if authzID := m.mechanismConfig.AuthorizationID; authzID != "" {
-		resp += ",authzid=" + strconv.Quote(authzID)
+		resp += ",authzid=" + quote(authzID)
 	}
 
 	return []byte(resp), nil

@@ -276,3 +276,24 @@ func TestDigestMD5Dispose(t *testing.T) {
 		t.Fatal("Dispose should remove the credentials")
 	}
 }
+
+func TestDigestMD5Quoting(t *testing.T) {
+	username, realm, authzID := "DOM\\us\"er\t", "m\xfcnchen", "caf\u00e9\u00a0"
+	client := NewSaslClient("localhost", NewDigestMD5Mechanism("imap", username, "pass"))
+	client.GetConfig().AuthorizationID = authzID
+	response, err := client.Step([]byte(`realm="` + realm + `",nonce="n",qop="auth"`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The syntax of the response is the same as the one of the challenge
+	c, err := parseChallenge(response)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c["username"] != username || c["realm"] != realm || c["authzid"] != authzID {
+		t.Fatalf("The values should be the original ones, got %q", c)
+	}
+	if !strings.Contains(string(response), `username="DOM\\us\"er`+"\t"+`"`) {
+		t.Fatalf("The quote and the backslash should be escaped, got %q", response)
+	}
+}
