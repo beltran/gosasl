@@ -56,6 +56,24 @@ func TestPlainMechanismWithAuthorizationId(t *testing.T) {
 	client.Dispose()
 }
 
+func TestPlainZeroByte(t *testing.T) {
+	for _, v := range []struct{ username, password, authorizationID string }{
+		{"us\x00er", "secret", ""},
+		{"user", "secret\x00", ""},
+		{"user", "secret", "\x00other"},
+	} {
+		client := NewSaslClient("localhost", NewPlainMechanism(v.username, v.password))
+		client.GetConfig().AuthorizationID = v.authorizationID
+		response, err := client.Start()
+		if err == nil || response != nil || client.Complete() {
+			t.Fatalf("Expected only an error for %q, but got %q", v, response)
+		}
+		if strings.Contains(err.Error(), "secret") {
+			t.Fatalf("The error can't have the password, got %v", err)
+		}
+	}
+}
+
 func TestCramMD5Mechanism(t *testing.T) {
 	mechanism := NewCramMD5Mechanism("user", "pass")
 	client := NewSaslClient("localhost", mechanism)
@@ -149,6 +167,20 @@ func TestCramMD5RFCExample(t *testing.T) {
 	expected := "tim b913a602c7eda7a495b4e6e7334d3890"
 	if string(response) != expected {
 		t.Fatalf("Response expected was %q, but got %q", expected, response)
+	}
+}
+
+func TestCramMD5AuthorizationID(t *testing.T) {
+	for authorizationID, valid := range map[string]bool{"": true, "tim": true, "fred": false} {
+		client := NewSaslClient("localhost", NewCramMD5Mechanism("tim", "tanstaaftanstaaf"))
+		client.GetConfig().AuthorizationID = authorizationID
+		if _, err := client.Start(); (err == nil) != valid {
+			t.Fatalf("Start returned the error %v for the AuthorizationID %q", err, authorizationID)
+		}
+		response, err := client.Step([]byte("<1896.697170952@postoffice.reston.mci.net>"))
+		if (err == nil) != valid || (response != nil) != valid || client.Complete() != valid {
+			t.Fatalf("Step returned %q and the error %v for the AuthorizationID %q", response, err, authorizationID)
+		}
 	}
 }
 

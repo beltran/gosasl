@@ -94,11 +94,6 @@ func (m *GSSAPIMechanism) step(challenge []byte) ([]byte, error) {
 			}
 		}
 		if m.user != "" {
-			// Check if the context is available. If the user has set the flags
-			// it will fail, although at this point we could know that the negotiation won't succeed
-			if !m.context.integAvail() && !m.context.confAvail() {
-				log.Println("No security layer can be established, authentication is still possible")
-			}
 			m.negotiationStage = 2
 		}
 		return m.context.token, nil
@@ -229,7 +224,6 @@ type GSSAPIContext struct {
 	continueNeeded bool
 	contextId      *gssapi.CtxId
 	reqFlags       uint32
-	availFlags     uint32
 }
 
 func newGSSAPIContext() (*GSSAPIContext, error) {
@@ -271,7 +265,7 @@ func initClientContext(c *GSSAPIContext, service string, inputToken []byte) erro
 	defer preparedName.Release()
 
 	// Error is purposedly ignored.
-	contextId, _, token, outputRetFlags, _, err := c.InitSecContext(
+	contextId, _, token, _, _, err := c.InitSecContext(
 		nil,
 		c.contextId,
 		preparedName,
@@ -284,7 +278,6 @@ func initClientContext(c *GSSAPIContext, service string, inputToken []byte) erro
 
 	c.token = token.Bytes()
 	c.contextId = contextId
-	c.availFlags = outputRetFlags
 	return err
 }
 
@@ -339,16 +332,6 @@ func (c *GSSAPIContext) dispose() error {
 	err := c.contextId.DeleteSecContext()
 	c.contextId = nil
 	return err
-}
-
-// IntegAvail returns true in the integ_flag is available and therefore a security layer can be established
-func (c *GSSAPIContext) integAvail() bool {
-	return c.availFlags&uint32(gssapi.GSS_C_INTEG_FLAG) != 0
-}
-
-// ConfAvail returns true in the conf_flag is available and therefore a confidentiality layer can be established
-func (c *GSSAPIContext) confAvail() bool {
-	return c.availFlags&uint32(gssapi.GSS_C_CONF_FLAG) != 0
 }
 
 func loadlib(debug bool, prefix string, c *GSSAPIContext) error {
