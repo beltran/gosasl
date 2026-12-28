@@ -61,9 +61,19 @@ go get -tags kerberos github.com/beltran/gosasl
     for true {
         status, challenge = conn.getChallenge()
         if status == COMPLETE {
+            // The last message of some mechanisms, like SCRAM, can come with the success
+            if !client.Complete() && len(challenge) > 0 {
+                _, err = client.Step(challenge)
+                if err != nil {
+                    log.Fatal(err)
+                }
+            }
             break
         } else if status == OK {
-            response = client.Step(challenge)
+            response, err = client.Step(challenge)
+            if err != nil {
+                log.Fatal(err)
+            }
             conn.sendResponse(response)
         } else {
             log.Fatal("Failed to establish connection")
