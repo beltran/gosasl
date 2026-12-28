@@ -1,0 +1,50 @@
+package gosasl
+
+import "fmt"
+
+// LoginMechanism corresponds to LOGIN SASL mechanism. It's obsolete, PLAIN should
+// be used instead if the server supports it. Both send the password in the clear.
+type LoginMechanism struct {
+	noSecurityLayer
+	mechanismConfig *MechanismConfig
+	username        string
+	password        string
+	usernameSent    bool
+}
+
+// NewLoginMechanism returns a new LoginMechanism
+func NewLoginMechanism(username string, password string) *LoginMechanism {
+	return &LoginMechanism{
+		mechanismConfig: newDefaultConfig("LOGIN"),
+		username:        username,
+		password:        password,
+	}
+}
+
+func (m *LoginMechanism) start() ([]byte, error) {
+	m.mechanismConfig.complete = false
+	m.usernameSent = false
+	return nil, nil
+}
+
+// step sends the username and then the password. The challenges are ignored
+// because each server uses a different text to ask for them.
+func (m *LoginMechanism) step([]byte) ([]byte, error) {
+	if m.mechanismConfig.complete {
+		return nil, fmt.Errorf("unexpected challenge, the password was already sent")
+	}
+	if !m.usernameSent {
+		m.usernameSent = true
+		return []byte(m.username), nil
+	}
+	m.mechanismConfig.complete = true
+	return []byte(m.password), nil
+}
+
+func (m *LoginMechanism) dispose() {
+	m.password = ""
+}
+
+func (m *LoginMechanism) getConfig() *MechanismConfig {
+	return m.mechanismConfig
+}

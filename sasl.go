@@ -64,6 +64,18 @@ type Mechanism interface {
 	getConfig() *MechanismConfig
 }
 
+// noSecurityLayer is embedded in the mechanisms that only authenticate, the data
+// that comes after that is sent unchanged
+type noSecurityLayer struct{}
+
+func (noSecurityLayer) encode(outgoing []byte) ([]byte, error) {
+	return outgoing, nil
+}
+
+func (noSecurityLayer) decode(incoming []byte) ([]byte, error) {
+	return incoming, nil
+}
+
 // AnonymousMechanism corresponds to NONE/ Anonymous SASL mechanism
 type AnonymousMechanism struct {
 	config *MechanismConfig
