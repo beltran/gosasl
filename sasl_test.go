@@ -119,8 +119,9 @@ func TestDigestMD5Mechanism(t *testing.T) {
 	if !client.Complete() {
 		t.Fatal("Challenge should have completed")
 	}
-	if response != nil {
-		t.Fatalf("Response should be nil, instead: %s", response)
+	// Some protocols need it to end the negotiation, it can't be nil
+	if response == nil || len(response) != 0 {
+		t.Fatalf("Response should be empty and not nil, instead: %#v", response)
 	}
 
 	client.Dispose()

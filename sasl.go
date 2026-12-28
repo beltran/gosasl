@@ -64,6 +64,18 @@ type Mechanism interface {
 	getConfig() *MechanismConfig
 }
 
+// noSecurityLayer is embedded in the mechanisms that only authenticate, the data
+// that comes after that is sent unchanged
+type noSecurityLayer struct{}
+
+func (noSecurityLayer) encode(outgoing []byte) ([]byte, error) {
+	return outgoing, nil
+}
+
+func (noSecurityLayer) decode(incoming []byte) ([]byte, error) {
+	return incoming, nil
+}
+
 // AnonymousMechanism corresponds to NONE/ Anonymous SASL mechanism
 type AnonymousMechanism struct {
 	config *MechanismConfig
@@ -380,7 +392,8 @@ func (m *DigestMD5Mechanism) step(challenge []byte) ([]byte, error) {
 			return nil, err
 		}
 		m.mechanismConfig.complete = true
-		return nil, nil
+		// RFC 4422: if the server sends this as a challenge it waits for an empty response
+		return []byte{}, nil
 	}
 
 	// Another challenge starts the negotiation again
@@ -486,12 +499,15 @@ func NewSaslClient(host string, mechanism Mechanism) *Client {
 	}
 }
 
-// Start initializes the client and may generate the first challenge
+// Start initializes the client and may generate the first response. If it's nil
+// there is nothing to send until the server sends a challenge.
 func (client *Client) Start() ([]byte, error) {
 	return client.mechanism.start()
 }
 
-// Step is used for the initial handshake
+// Step is used for the initial handshake, it returns the response to a challenge.
+// It has to be sent even if it's empty, unless the server sent the challenge
+// together with the success.
 func (client *Client) Step(challenge []byte) ([]byte, error) {
 	return client.mechanism.step(challenge)
 }
