@@ -1,3 +1,8 @@
+// Package gosasl is the client side of SASL (RFC 4422), the login that protocols like
+// SMTP, LDAP or the one of Hive use. Create one of the mechanisms, and then a Client with
+// NewSaslClient.
+//
+// GSSAPI, the mechanism for Kerberos, needs the build tag kerberos.
 package gosasl
 
 import (
@@ -18,18 +23,18 @@ var (
 // It can be set with gssapiMechanism.MaxLength = 1000
 const DEFAULT_MAX_LENGTH = 16384000
 
-// AUTH if the flag used for just basic auth, no confidentiality
+// AUTH is the flag used for just basic auth, no confidentiality
 var AUTH = "auth"
 
-// AUTH_INT is the flag for authentication and integrety
+// AUTH_INT is the flag for authentication and integrity
 var AUTH_INT = "auth-int"
 
-// AUTH_CONF is the flag for authentication and confidentiality. It
+// AUTH_CONF is the flag for authentication and confidentiality. It's
 // the most secure option.
 var AUTH_CONF = "auth-conf"
 
-// QOP_TO_FLAG is a dict that translate the string flag name into the actual bit
-// It can be used wiht gssapiMechanism.UserSelectQop = QOP_TO_FLAG[AUTH_CONF] | QOP_TO_FLAG[AUTH_INT]
+// QOP_TO_FLAG is a map that translates the name of the flag into the actual bit
+// It can be used with gssapiMechanism.UserSelectQop = QOP_TO_FLAG[AUTH_CONF] | QOP_TO_FLAG[AUTH_INT]
 var QOP_TO_FLAG = map[string]byte{
 	AUTH:      1,
 	AUTH_INT:  2,
@@ -50,7 +55,8 @@ type MechanismConfig struct {
 	activeSafe         bool
 	dictionarySafe     bool
 	qop                QOP
-	// It can be set with mechanism.getConfig().AuthorizationID = "authorizationId"
+	// AuthorizationID is the user to act as, if it isn't the one that logs in. It can
+	// be set with client.GetConfig().AuthorizationID = "authorizationId"
 	AuthorizationID string
 }
 
@@ -195,7 +201,7 @@ func (m *CramMD5Mechanism) step(challenge []byte) ([]byte, error) {
 	return []byte(m.username + " " + hex.EncodeToString(hash.Sum(nil))), nil
 }
 
-// DigestMD5Mechanism corresponds to PLAIN SASL mechanism
+// DigestMD5Mechanism corresponds to DIGEST-MD5 SASL mechanism
 type DigestMD5Mechanism struct {
 	mechanismConfig *MechanismConfig
 	service         string
@@ -284,7 +290,7 @@ func toLatin1(s string) string {
 	return string(converted)
 }
 
-// NewDigestMD5Mechanism returns a new PlainMechanism
+// NewDigestMD5Mechanism returns a new DigestMD5Mechanism
 func NewDigestMD5Mechanism(service string, username string, password string) *DigestMD5Mechanism {
 	return &DigestMD5Mechanism{
 		mechanismConfig: newDefaultConfig("DIGEST-MD5"),
