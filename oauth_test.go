@@ -73,6 +73,18 @@ func TestXOAuth2Example(t *testing.T) {
 	}
 }
 
+func TestXOAuth2AuthorizationID(t *testing.T) {
+	client := NewSaslClient("localhost", NewXOAuth2Mechanism("user", "token"))
+	client.GetConfig().AuthorizationID = "authId"
+	response, err := client.Start()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if expected := "user=authId\x01auth=Bearer token\x01\x01"; string(response) != expected {
+		t.Fatalf("Response expected was %q, but got %q", expected, response)
+	}
+}
+
 func TestOAuthErrors(t *testing.T) {
 	bearer := func() Mechanism { return NewOAuthBearerMechanism("user", "token") }
 	xoauth2 := func() Mechanism { return NewXOAuth2Mechanism("user", "token") }
@@ -127,10 +139,15 @@ func TestOAuthErrors(t *testing.T) {
 func TestOAuthSeparatorInFields(t *testing.T) {
 	withHost := NewOAuthBearerMechanism("user", "token")
 	withHost.Host = "localhost\x01auth=Bearer other"
+	withIdentity, withIdentity2 := NewOAuthBearerMechanism("user", "token"), NewXOAuth2Mechanism("user", "token")
+	withIdentity.getConfig().AuthorizationID = "authId\x01auth=Bearer other"
+	withIdentity2.getConfig().AuthorizationID = "authId\x01auth=Bearer other"
 	for _, mechanism := range []Mechanism{
 		NewOAuthBearerMechanism("user\x01auth=Bearer other", "token"),
 		NewOAuthBearerMechanism("user", "token\x01"),
 		withHost,
+		withIdentity,
+		withIdentity2,
 		NewXOAuth2Mechanism("user\x01auth=Bearer other", "token"),
 		NewXOAuth2Mechanism("user", "token\x01"),
 	} {

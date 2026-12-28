@@ -40,3 +40,18 @@ func TestLoginMechanism(t *testing.T) {
 		t.Fatal("Dispose should remove the password")
 	}
 }
+
+func TestLoginAuthorizationID(t *testing.T) {
+	for authorizationID, valid := range map[string]bool{"": true, "tim": true, "fred": false} {
+		client := NewSaslClient("localhost", NewLoginMechanism("tim", "tanstaaftanstaaf"))
+		client.GetConfig().AuthorizationID = authorizationID
+		for name, f := range map[string]func() ([]byte, error){
+			"Start": client.Start,
+			"Step":  func() ([]byte, error) { return client.Step([]byte("Username:")) },
+		} {
+			if response, err := f(); (err == nil) != valid || (err != nil && response != nil) {
+				t.Fatalf("%s returned %q and the error %v for the AuthorizationID %q", name, response, err, authorizationID)
+			}
+		}
+	}
+}

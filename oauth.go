@@ -46,6 +46,15 @@ func checkOAuthFields(fields ...string) error {
 	return nil
 }
 
+// oauthIdentity returns the user to send to the server. There is only one field for
+// it, so the AuthorizationID replaces the username.
+func oauthIdentity(config *MechanismConfig, username string) string {
+	if config.AuthorizationID != "" {
+		return config.AuthorizationID
+	}
+	return username
+}
+
 // OAuthBearerMechanism corresponds to OAUTHBEARER SASL mechanism (RFC 7628). The
 // token is sent in the clear, so it should only be used with TLS.
 //
@@ -65,7 +74,8 @@ type OAuthBearerMechanism struct {
 }
 
 // NewOAuthBearerMechanism returns a new OAuthBearerMechanism. The username can be
-// empty if the server only needs the token.
+// empty if the server only needs the token. If there is an AuthorizationID it's sent
+// instead of the username.
 func NewOAuthBearerMechanism(username string, token string) *OAuthBearerMechanism {
 	return &OAuthBearerMechanism{
 		mechanismConfig: newDefaultConfig("OAUTHBEARER"),
@@ -86,10 +96,7 @@ func (m *OAuthBearerMechanism) step(challenge []byte) ([]byte, error) {
 		return []byte(oauthSeparator), newOAuthError(challenge)
 	}
 
-	authID := m.username
-	if m.mechanismConfig.AuthorizationID != "" {
-		authID = m.mechanismConfig.AuthorizationID
-	}
+	authID := oauthIdentity(m.mechanismConfig, m.username)
 	if err := checkOAuthFields(authID, m.token, m.Host); err != nil {
 		return nil, err
 	}
@@ -126,7 +133,8 @@ type XOAuth2Mechanism struct {
 	token           string
 }
 
-// NewXOAuth2Mechanism returns a new XOAuth2Mechanism
+// NewXOAuth2Mechanism returns a new XOAuth2Mechanism. If there is an AuthorizationID
+// it's sent instead of the username.
 func NewXOAuth2Mechanism(username string, token string) *XOAuth2Mechanism {
 	return &XOAuth2Mechanism{
 		mechanismConfig: newDefaultConfig("XOAUTH2"),
@@ -145,11 +153,12 @@ func (m *XOAuth2Mechanism) step(challenge []byte) ([]byte, error) {
 		// Unlike in OAUTHBEARER, the response that ends the negotiation is empty
 		return []byte{}, newOAuthError(challenge)
 	}
-	if err := checkOAuthFields(m.username, m.token); err != nil {
+	authID := oauthIdentity(m.mechanismConfig, m.username)
+	if err := checkOAuthFields(authID, m.token); err != nil {
 		return nil, err
 	}
 
-	message := "user=" + m.username + oauthSeparator + "auth=Bearer " + m.token + oauthSeparator + oauthSeparator
+	message := "user=" + authID + oauthSeparator + "auth=Bearer " + m.token + oauthSeparator + oauthSeparator
 	m.mechanismConfig.complete = true
 	return []byte(message), nil
 }
