@@ -1,0 +1,66 @@
+name: Tests
+
+on:
+  push:
+    branches: [master]
+    paths-ignore: ["**.md"]
+  pull_request:
+    paths-ignore: ["**.md"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A new push to a PR cancels the tests of the previous one
+concurrency:
+  group: tests-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  go:
+    name: Go ${{ matrix.go }}
+    strategy:
+      fail-fast: false
+      matrix:
+        # The version in go.mod, and the two that the Go team supports at any time
+        go: ["1.14", oldstable, stable]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: ${{ matrix.go }}
+      - run: sudo apt-get update && sudo apt-get install -y libkrb5-dev
+      - run: go test -race -v ./...
+      - run: go test -race -v -tags kerberos ./...
+      - name: Check that the code is formatted
+        if: matrix.go == 'stable'
+        run: gofmt -d . && test -z "$(gofmt -l .)"
+
+  # The tests above don't have a server with Kerberos, so this one uses the tests of
+  # gohive, which connect to a real Hive
+  hive:
+    name: Hive with Kerberos
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7
+        with:
+          repository: beltran/gohive
+          path: gohive
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: gohive/v2/go.mod
+          cache-dependency-path: gohive/v2/go.sum
+      - name: Install and configure Kerberos
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y krb5-user libkrb5-dev
+          sudo bash gohive/scripts/create_krbconf.sh
+          echo "127.0.0.1 hs2.example.com hm.example.com kerberos.example.com" | sudo tee -a /etc/hosts
+      - name: Use this gosasl in gohive
+        run: go mod edit -replace github.com/beltran/gosasl=../..
+        working-directory: gohive/v2
+      - run: MODULES=v2 bash gohive/scripts/integration.sh

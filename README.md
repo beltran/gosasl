@@ -1,6 +1,6 @@
 # Go SASL library
 
-[![Build Status](https://app.travis-ci.com/beltran/gosasl.svg?branch=master)](https://app.travis-ci.com/beltran/gosasl)
+[![Tests](https://github.com/beltran/gosasl/actions/workflows/tests.yml/badge.svg?branch=master)](https://github.com/beltran/gosasl/actions/workflows/tests.yml)
 
 gosasl is a library for different SASL mechanisms. Only GSSAPI supports a QOP higher than auth. These are the ones
 that are implemented:
