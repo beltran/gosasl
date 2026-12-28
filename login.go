@@ -24,20 +24,10 @@ func NewLoginMechanism(username string, password string) *LoginMechanism {
 	}
 }
 
-// checkAuthorizationID returns an error if it's another user. There is no way to
-// send it, so the server would authenticate the wrong one.
-func (m *LoginMechanism) checkAuthorizationID() error {
-	id := m.mechanismConfig.AuthorizationID
-	if id != "" && id != m.username {
-		return fmt.Errorf("LOGIN can't act as another user, but the AuthorizationID is %q", id)
-	}
-	return nil
-}
-
 func (m *LoginMechanism) start() ([]byte, error) {
 	m.mechanismConfig.complete = false
 	m.usernameSent = false
-	return nil, m.checkAuthorizationID()
+	return nil, m.mechanismConfig.checkAuthorizationID(m.username)
 }
 
 // step sends the username and then the password. The challenges are ignored
@@ -47,7 +37,7 @@ func (m *LoginMechanism) step([]byte) ([]byte, error) {
 		return nil, fmt.Errorf("unexpected challenge, the password was already sent")
 	}
 	if !m.usernameSent {
-		if err := m.checkAuthorizationID(); err != nil {
+		if err := m.mechanismConfig.checkAuthorizationID(m.username); err != nil {
 			return nil, err
 		}
 		m.usernameSent = true

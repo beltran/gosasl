@@ -60,6 +60,15 @@ type MechanismConfig struct {
 	AuthorizationID string
 }
 
+// checkAuthorizationID returns an error if it's another user. It's for the mechanisms
+// that have no way to send it, because the server would authenticate the wrong one.
+func (c *MechanismConfig) checkAuthorizationID(username string) error {
+	if c.AuthorizationID != "" && c.AuthorizationID != username {
+		return fmt.Errorf("%s can't act as another user, but the AuthorizationID is %q", c.name, c.AuthorizationID)
+	}
+	return nil
+}
+
 // Mechanism is the common interface for all mechanisms
 type Mechanism interface {
 	start() ([]byte, error)
@@ -139,7 +148,6 @@ func (m *PlainMechanism) start() ([]byte, error) {
 }
 
 func (m *PlainMechanism) step(challenge []byte) ([]byte, error) {
-	m.mechanismConfig.complete = true
 	var authID string
 
 	if m.mechanismConfig.AuthorizationID != "" {
@@ -148,6 +156,11 @@ func (m *PlainMechanism) step(challenge []byte) ([]byte, error) {
 		authID = m.identity
 	}
 	NULL := "\x00"
+	// It separates the values, so the server would read different ones
+	if strings.Contains(authID+m.username+m.password, NULL) {
+		return nil, fmt.Errorf("the username, the password and the AuthorizationID can't have a zero byte in PLAIN")
+	}
+	m.mechanismConfig.complete = true
 	return []byte(fmt.Sprintf("%s%s%s%s%s", authID, NULL, m.username, NULL, m.password)), nil
 }
 
@@ -167,12 +180,15 @@ func (m *PlainMechanism) getConfig() *MechanismConfig {
 	return m.mechanismConfig
 }
 
-// CramMD5Mechanism corresponds to PLAIN SASL mechanism
+// CramMD5Mechanism corresponds to CRAM-MD5 SASL mechanism
+//
+// It can't act as another user, so an AuthorizationID that isn't the username is an
+// error.
 type CramMD5Mechanism struct {
 	*PlainMechanism
 }
 
-// NewCramMD5Mechanism returns a new PlainMechanism
+// NewCramMD5Mechanism returns a new CramMD5Mechanism
 func NewCramMD5Mechanism(username string, password string) *CramMD5Mechanism {
 	plain := NewPlainMechanism(username, password)
 	plain.mechanismConfig.name = "CRAM-MD5"
@@ -188,6 +204,9 @@ func (m *CramMD5Mechanism) start() ([]byte, error) {
 }
 
 func (m *CramMD5Mechanism) step(challenge []byte) ([]byte, error) {
+	if err := m.mechanismConfig.checkAuthorizationID(m.username); err != nil {
+		return nil, err
+	}
 	if challenge == nil {
 		return nil, nil
 	}
