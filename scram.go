@@ -150,7 +150,11 @@ func (m *ScramMechanism) step(challenge []byte) ([]byte, error) {
 	if m.serverSignature == "" {
 		return m.sendProof(challenge)
 	}
-	return nil, m.checkServer(challenge)
+	if err := m.checkServer(challenge); err != nil {
+		return nil, err
+	}
+	// RFC 4422: if the server sends this as a challenge it waits for an empty response
+	return []byte{}, nil
 }
 
 // sendUsername returns the first message of the client

@@ -132,8 +132,9 @@ func TestScramMechanism(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: %v", v.name, err)
 		}
-		if response != nil {
-			t.Fatalf("%s: response should be nil, instead: %q", v.name, response)
+		// Some protocols need it to end the negotiation, it can't be nil
+		if response == nil || len(response) != 0 {
+			t.Fatalf("%s: response should be empty and not nil, instead: %#v", v.name, response)
 		}
 		if !client.Complete() {
 			t.Fatalf("%s: the negotiation should have completed", v.name)
@@ -239,9 +240,9 @@ func TestScramServerNotAuthenticated(t *testing.T) {
 		if _, err := client.Step([]byte(scramChallenge)); err != nil {
 			t.Fatal(err)
 		}
-		_, err := client.Step([]byte(challenge))
-		if err == nil {
-			t.Fatalf("Expected an error for the final message %q", challenge)
+		response, err := client.Step([]byte(challenge))
+		if err == nil || response != nil {
+			t.Fatalf("Expected only an error for the final message %q, but got %#v", challenge, response)
 		}
 		if strings.HasPrefix(challenge, "e=") && !strings.Contains(err.Error(), "invalid-proof") {
 			t.Fatalf("The error should have the reason given by the server, got %v", err)
