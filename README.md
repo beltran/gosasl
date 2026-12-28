@@ -33,64 +33,32 @@ Gosasl can be installed with:
 go get github.com/beltran/gosasl
 ```
 
-To add kerberos support gosasl requires header files to build against the GSSAPI C library. They can be installed with:
-- Ubuntu: `sudo apt-get install libkrb5-dev`
-- MacOS: `brew install homebrew/dupes/heimdal --without-x11`
-- Debian: `yum install -y krb5-devel`
+### Kerberos
 
-Then:
+GSSAPI uses the C library of Kerberos, so it needs a C compiler and the tag `kerberos`:
 ```
-go get -tags kerberos github.com/beltran/gosasl
+go build -tags kerberos
 ```
+
+In macOS it doesn't need anything else. In Linux it needs a package, both to build the program and to run it:
+- Debian and Ubuntu: `sudo apt-get install libkrb5-dev`
+- Fedora and Red Hat: `sudo dnf install krb5-devel`
+
+The login uses the ticket created with `kinit`. In Linux it can also use a keytab, without `kinit`, if its path is in the
+environment variable `KRB5_CLIENT_KTNAME`:
+```
+KRB5_CLIENT_KTNAME=/path/to/user.keytab ./program
+```
+The program can also set it with `os.Setenv`.
+
+The name of the server in Kerberos is `service/host`, with the service of `NewGSSAPIMechanism` and the host of
+`NewSaslClient`. If the server is registered with another host, for example because it's in a container, set that host in
+the environment variable `SERVICE_HOST_QUALIFIED`.
 
 ## Example Usage
 
-```go
-    mechanism, err := NewGSSAPIMechanism("service")
-	if err != nil {
-		log.Fatal(err)
-    }    
-    conn = getConnection("somehost")
-    client := NewSaslClient("somehost", mechanism)
-    response, err := client.Start()
-    if err != nil {
-		log.Fatal(err)
-    }
-    conn.sendResponse(response)
-
-    for true {
-        status, challenge = conn.getChallenge()
-        if status == COMPLETE {
-            // The last message of some mechanisms, like SCRAM, can come with the success
-            if !client.Complete() && len(challenge) > 0 {
-                _, err = client.Step(challenge)
-                if err != nil {
-                    log.Fatal(err)
-                }
-            }
-            break
-        } else if status == OK {
-            response, err = client.Step(challenge)
-            if err != nil {
-                log.Fatal(err)
-            }
-            conn.sendResponse(response)
-        } else {
-            log.Fatal("Failed to establish connection")
-        }
-    }
-    if !client.Complete() {
-        log.Fatal("SASL negotiation did not complete")
-    }
-
-    // begin normal communication
-    encoded := conn.fetchData()
-    decoded := client.Decode(encoded)
-    response = processData(decoded)
-    conn.sendData(client.Encode(response))
-
-    client.Dispose()
-```
+`client.Start()` returns the first message for the server, and `client.Step(challenge)` returns the response to each of its
+messages. [example_test.go](example_test.go) has a complete example, with a function that works with all the mechanisms.
 
 ### Channel binding
 
