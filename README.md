@@ -11,9 +11,11 @@ that are implemented:
 | SCRAM-SHA-1 | `NewScramSHA1Mechanism(username, password)` |
 | SCRAM-SHA-256 | `NewScramSHA256Mechanism(username, password)` |
 | SCRAM-SHA-512 | `NewScramSHA512Mechanism(username, password)` |
+| SCRAM-SHA3-512 | `NewScramSHA3_512Mechanism(username, password)`, with Go 1.24 or later |
 | SCRAM-SHA-1-PLUS | `NewScramSHA1PlusMechanism(username, password, binding)` |
 | SCRAM-SHA-256-PLUS | `NewScramSHA256PlusMechanism(username, password, binding)` |
 | SCRAM-SHA-512-PLUS | `NewScramSHA512PlusMechanism(username, password, binding)` |
+| SCRAM-SHA3-512-PLUS | `NewScramSHA3_512PlusMechanism(username, password, binding)`, with Go 1.24 or later |
 | OAUTHBEARER | `NewOAuthBearerMechanism(username, token)` |
 | XOAUTH2 | `NewXOAuth2Mechanism(username, token)` |
 | EXTERNAL | `NewExternalMechanism()` |
