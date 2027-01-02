@@ -126,7 +126,8 @@ func (m *AnonymousMechanism) getConfig() *MechanismConfig {
 	return m.config
 }
 
-// PlainMechanism corresponds to PLAIN SASL mechanism
+// PlainMechanism corresponds to PLAIN SASL mechanism. It sends the password in the
+// clear, so it should only be used with TLS.
 type PlainMechanism struct {
 	mechanismConfig *MechanismConfig
 	identity        string
