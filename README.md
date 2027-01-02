@@ -23,7 +23,11 @@ that are implemented:
 | LOGIN | `NewLoginMechanism(username, password)` |
 | ANONYMOUS | `NewAnonymousMechanism()` |
 
-PLAIN, LOGIN, OAUTHBEARER and XOAUTH2 send the password or the token in the clear, so they should only be used with TLS.
+**LOGIN is not secure:** it sends the password in the clear. It's also obsolete, so use it only with TLS, and only if the
+server doesn't support another mechanism.
+
+PLAIN, OAUTHBEARER and XOAUTH2 also send the password or the token in the clear, so they should only be used with TLS.
+
 The SCRAM mechanisms only support usernames and passwords with printable ASCII characters.
 
 

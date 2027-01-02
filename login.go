@@ -2,8 +2,9 @@ package gosasl
 
 import "fmt"
 
-// LoginMechanism corresponds to LOGIN SASL mechanism. It's obsolete, PLAIN should
-// be used instead if the server supports it. Both send the password in the clear.
+// LoginMechanism corresponds to LOGIN SASL mechanism. It's not secure: it sends the
+// password in the clear, so it should only be used with TLS. It's also obsolete, so it
+// should only be used if the server doesn't support another mechanism.
 //
 // It can't act as another user, so an AuthorizationID that isn't the username is an
 // error.
@@ -15,7 +16,8 @@ type LoginMechanism struct {
 	usernameSent    bool
 }
 
-// NewLoginMechanism returns a new LoginMechanism
+// NewLoginMechanism returns a new LoginMechanism. LOGIN is not secure, it should only
+// be used with TLS.
 func NewLoginMechanism(username string, password string) *LoginMechanism {
 	return &LoginMechanism{
 		mechanismConfig: newDefaultConfig("LOGIN"),
